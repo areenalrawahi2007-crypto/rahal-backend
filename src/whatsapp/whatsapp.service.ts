@@ -13,12 +13,14 @@ import { pino } from 'pino';
 import { WhatsappConnectionStatus } from './whatsapp.types';
 
 // يربط بواتساب مباشرة عبر بروتوكول WhatsApp Web (بدون Meta Cloud API الرسمي).
-// جلسة الربط تُحفظ خارج مجلد المشروع تمامًا (بمجلد المستخدم) — مهم حتى لا تعتبرها أداة "nest --watch"
-// تغييرًا بالكود وتعيد تشغيل الخادم باستمرار (واتساب يكتب لملفات الجلسة بشكل متكرر أثناء العمل العادي).
+// جلسة الربط تُحفظ خارج مجلد المشروع تمامًا — مهم حتى لا تعتبرها أداة "nest --watch" تغييرًا بالكود
+// وتعيد تشغيل الخادم باستمرار (واتساب يكتب لملفات الجلسة بشكل متكرر أثناء العمل العادي).
+// على Railway: عيّن WA_SESSION_DIR=/data/wa-session بعد ربط Volume على /data حتى تبقى الجلسة بعد كل نشر جديد.
+// محليًا: تُحفظ افتراضيًا بمجلد المستخدم.
 @Injectable()
 export class WhatsappService implements OnModuleInit {
   private readonly logger = new Logger(WhatsappService.name);
-  private readonly authFolder = path.join(os.homedir(), '.rahal-wa-session');
+  private readonly authFolder = process.env.WA_SESSION_DIR || path.join(os.homedir(), '.rahal-wa-session');
 
   private socket: WASocket | null = null;
   private latestQr: string | null = null;
