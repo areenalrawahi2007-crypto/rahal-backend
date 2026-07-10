@@ -20,7 +20,14 @@ export class OtpService {
   private readonly logger = new Logger(OtpService.name);
   private readonly store = new Map<string, OtpRecord>();
 
+  // إحصائيات بسيطة بالذاكرة — تُصفَّر عند إعادة تشغيل الخادم (زي باقي التخزين المؤقت حاليًا).
+  private stats = { sent: 0, verified: 0, failed: 0 };
+
   constructor(private readonly whatsappService: WhatsappService) {}
+
+  getStats() {
+    return { ...this.stats, activeCodes: this.store.size };
+  }
 
   async sendOtp(phone: string): Promise<{ cooldownSeconds: number }> {
     const key = this.normalizePhone(phone);
@@ -45,6 +52,7 @@ export class OtpService {
       `رمز التحقق الخاص بك في رحّال: ${code}\nصالح لمدة 5 دقائق. لا تشاركه مع أي أحد.`,
     );
 
+    this.stats.sent += 1;
     this.logger.log(`تم إرسال كود تحقق للرقم ${key}`);
     return { cooldownSeconds: RESEND_COOLDOWN_MS / 1000 };
   }
@@ -69,10 +77,12 @@ export class OtpService {
 
     if (record.code !== code) {
       record.attempts += 1;
+      this.stats.failed += 1;
       return { success: false, reason: 'الكود غير صحيح' };
     }
 
     this.store.delete(key); // الكود يُستخدم مرة وحدة بس
+    this.stats.verified += 1;
     return { success: true };
   }
 

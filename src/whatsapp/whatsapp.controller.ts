@@ -11,7 +11,10 @@ export class WhatsappController {
 
   @Get('status')
   getStatus() {
-    return { status: this.whatsappService.getStatus() };
+    return {
+      status: this.whatsappService.getStatus(),
+      connectedNumber: this.whatsappService.getConnectedNumber(),
+    };
   }
 
   // نسخة JSON من رمز QR — تستخدمها صفحة لوحة الإدارة بموقع رحال لعرضه مباشرة بدون iframe.
@@ -20,7 +23,7 @@ export class WhatsappController {
     const status = this.whatsappService.getStatus();
     const qr = this.whatsappService.getLatestQr();
     const qrDataUrl = qr ? await QRCode.toDataURL(qr, { width: 320 }) : null;
-    return { status, qrDataUrl };
+    return { status, qrDataUrl, connectedNumber: this.whatsappService.getConnectedNumber() };
   }
 
   // يفصل رقم واتساب الحالي ويمسح جلسته، ويبدأ توليد QR جديد لربط رقم مختلف.

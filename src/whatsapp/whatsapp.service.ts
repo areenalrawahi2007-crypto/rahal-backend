@@ -37,6 +37,13 @@ export class WhatsappService implements OnModuleInit {
     return this.latestQr;
   }
 
+  // الرقم المربوط حاليًا بواتساب (متاح فقط بعد نجاح الاتصال).
+  getConnectedNumber(): string | null {
+    const jid = this.socket?.user?.id;
+    if (!jid) return null;
+    return jid.split(':')[0].split('@')[0];
+  }
+
   // يفصل الجهاز الحالي عن واتساب ويمسح بيانات الجلسة المحفوظة، حتى تقدر تربط رقم مختلف من جديد.
   async resetConnection(): Promise<void> {
     this.isResetting = true;
