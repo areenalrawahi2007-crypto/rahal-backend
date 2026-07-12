@@ -1,11 +1,12 @@
-import { Controller, Get, Post, Res } from '@nestjs/common';
+import { Controller, Get, Post, Res, UseGuards } from '@nestjs/common';
 import type { Response } from 'express';
 import * as QRCode from 'qrcode';
 import { WhatsappService } from './whatsapp.service';
+import { AdminAuthGuard } from '../admin/admin-auth.guard';
 
-// نقاط خاصة بالأدمن فقط لربط رقم واتساب الشركة ومتابعة حالة الاتصال.
-// لازم تُحمى لاحقًا بمصادقة أدمن قبل النشر الفعلي (راجع ملاحظات README).
+// نقاط خاصة بالأدمن فقط لربط رقم واتساب الشركة ومتابعة حالة الاتصال — محمية بكلمة مرور الأدمن.
 @Controller('whatsapp')
+@UseGuards(AdminAuthGuard)
 export class WhatsappController {
   constructor(private readonly whatsappService: WhatsappService) {}
 

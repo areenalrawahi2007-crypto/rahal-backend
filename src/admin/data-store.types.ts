@@ -1,0 +1,47 @@
+export type Category = {
+  id: string;
+  page: string;
+  name: string;
+  desc: string;
+  icon: string;
+};
+
+export type Product = {
+  id: string;
+  category: string;
+  name: string;
+  desc: string;
+  price: number;
+  unit: string;
+  emoji: string;
+  tags: string[];
+};
+
+export type Supplier = {
+  id: string;
+  name: string;
+  category: string;
+  initials: string;
+  rating: number;
+  city: string;
+  tags: string[];
+};
+
+export type TripItem = { id: string; qty: number };
+
+export type Trip = {
+  id: string;
+  name: string;
+  days: number;
+  emoji: string;
+  desc: string;
+  items: TripItem[];
+};
+
+export type Store = {
+  categories: Category[];
+  categorySvg: Record<string, string>;
+  products: Product[];
+  trips: Trip[];
+  suppliers: Supplier[];
+};
