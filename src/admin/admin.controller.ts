@@ -36,6 +36,13 @@ export class AdminController {
     return { ok: true };
   }
 
+  // نسخة JSON كاملة من المتجر — تستخدمها لوحة الإدارة لعرض/تحديث الجداول فورًا بعد أي تعديل.
+  @UseGuards(AdminAuthGuard)
+  @Get('data')
+  getData() {
+    return this.dataStore.getAll();
+  }
+
   // ---- منتجات ----
   @UseGuards(AdminAuthGuard)
   @Post('products')
