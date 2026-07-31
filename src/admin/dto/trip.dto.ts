@@ -1,4 +1,4 @@
-import { IsArray, IsNumber, IsString } from 'class-validator';
+import { IsArray, IsNumber, IsOptional, IsString } from 'class-validator';
 import { TripItem } from '../data-store.types';
 
 export class TripDto {
@@ -16,4 +16,18 @@ export class TripDto {
 
   @IsArray()
   items: TripItem[];
+
+  // تقييم موثّق للحقيبة — اختياري، يظهر بشارة النجوم بصفحة الحقائب
+  @IsOptional()
+  @IsNumber()
+  rating?: number;
+
+  @IsOptional()
+  @IsNumber()
+  reviewCount?: number;
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  reviews?: string[];
 }

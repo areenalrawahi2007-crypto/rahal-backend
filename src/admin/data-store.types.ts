@@ -15,6 +15,8 @@ export type Product = {
   unit: string;
   emoji: string;
   tags: string[];
+  supplier?: string;
+  qcDate?: string;
 };
 
 export type Supplier = {
@@ -36,6 +38,9 @@ export type Trip = {
   emoji: string;
   desc: string;
   items: TripItem[];
+  rating?: number;
+  reviewCount?: number;
+  reviews?: string[];
 };
 
 export type Store = {
