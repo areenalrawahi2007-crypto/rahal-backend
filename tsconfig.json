@@ -18,7 +18,7 @@
     "forceConsistentCasingInFileNames": true,
     "noFallthroughCasesInSwitch": false
   },
-  "exclude": ["node_modules", "dist", "auth_session"],
+  "exclude": ["node_modules", "dist", "auth_session", "scripts"],
   "watchOptions": {
     "excludeDirectories": ["node_modules", "dist", "auth_session"]
   }
