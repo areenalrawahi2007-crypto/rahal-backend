@@ -9,7 +9,8 @@ export class DataController {
   constructor(private readonly dataStore: DataStoreService) {}
 
   @Get('data.js')
-  getDataJs(@Res() res: Response) {
-    res.type('application/javascript').send(this.dataStore.renderAsJs());
+  async getDataJs(@Res() res: Response) {
+    const js = await this.dataStore.renderAsJs();
+    res.type('application/javascript').send(js);
   }
 }

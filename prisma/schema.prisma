@@ -1,0 +1,192 @@
+// مخطط قاعدة بيانات رحّال — المرحلة ١: الأساس (حسابات حقيقية + طلبات انضمام موردين/شركاء + مستندات)
+// يحافظ على نفس معرّفات (IDs) المنتجات/الحقائب/الموردين الموجودة حالياً بملف store.json
+// عشان سكربت النقل (scripts/migrate-json-to-db.ts) يكون نسخ مباشر بدون إعادة ترقيم.
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum UserRole {
+  CUSTOMER
+  SUPPLIER
+  PARTNER
+  ADMIN
+}
+
+// PENDING: قيد المراجعة | APPROVED: مقبول ويظهر بالموقع | REJECTED: مرفوض وقت المراجعة
+// SUSPENDED: كان مقبول وانحجب لاحقاً (ترخيص منتهي أو تقييم منخفض) — يختلف عن REJECTED لأنه له سجل نشاط سابق
+enum ApplicationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  SUSPENDED
+}
+
+enum SupplierKind {
+  GOODS             // مورد بضاعة عادي (الوضع الحالي)
+  LICENSED_ACTIVITY // شريك نشاط مرخّص — إحالة فقط، رحّال ما يبيع النشاط مباشرة
+}
+
+model Category {
+  id       String     @id
+  page     String
+  name     String
+  desc     String
+  icon     String
+  svg      String?
+  products Product[]
+  suppliers Supplier[]
+}
+
+model Product {
+  id         String    @id
+  categoryId String
+  category   Category  @relation(fields: [categoryId], references: [id])
+  name       String
+  desc       String
+  price      Decimal   @db.Decimal(10, 2)
+  unit       String
+  emoji      String
+  tags       String[]
+  supplierId String?
+  supplier   Supplier? @relation(fields: [supplierId], references: [id])
+  qcDate     String?
+  tripItems  TripItem[]
+}
+
+model Supplier {
+  id               String        @id
+  name             String
+  categoryId       String
+  category         Category      @relation(fields: [categoryId], references: [id])
+  initials         String
+  rating           Float
+  city             String
+  tags             String[]
+  kind             SupplierKind  @default(GOODS)
+
+  // شارة "مفحوص من رحّال" تُشتق من هالحقل — تظهر فقط لو true (يصير true فقط لما تعتمدين طلب انضمام حقيقي)
+  verified         Boolean       @default(false)
+
+  // تُملأ فقط لما kind = LICENSED_ACTIVITY
+  licenseNumber    String?
+  licenseAuthority String?
+  licenseExpiry    DateTime?
+  licenseStatus    ApplicationStatus @default(APPROVED) // يتحول SUSPENDED تلقائياً عند انتهاء الترخيص
+
+  userId           String?       @unique
+  user             User?         @relation(fields: [userId], references: [id])
+
+  products         Product[]
+  createdAt        DateTime      @default(now())
+}
+
+model Trip {
+  id          String     @id
+  name        String
+  days        Int
+  emoji       String
+  desc        String
+  rating      Float?
+  reviewCount Int?
+  reviews     String[]
+  items       TripItem[]
+}
+
+model TripItem {
+  id        String  @id @default(cuid())
+  tripId    String
+  trip      Trip    @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  productId String
+  product   Product @relation(fields: [productId], references: [id])
+  qty       Int
+}
+
+model User {
+  id           String   @id @default(cuid())
+  phone        String   @unique
+  name         String?
+  role         UserRole @default(CUSTOMER)
+  createdAt    DateTime @default(now())
+  lastLoginAt  DateTime?
+
+  supplier         Supplier?
+  supplierApps     SupplierApplication[]
+  partnerApps      PartnerApplication[]
+}
+
+// اتفاقية رقمية يوقّعها مقدّم الطلب وقت التسجيل — دليل قانوني إن الشروط تم عرضها وقُبلت
+model AgreementAcceptance {
+  id                     String   @id @default(cuid())
+  supplierApplicationId  String?  @unique
+  supplierApplication    SupplierApplication? @relation(fields: [supplierApplicationId], references: [id], onDelete: Cascade)
+  partnerApplicationId   String?  @unique
+  partnerApplication     PartnerApplication?  @relation(fields: [partnerApplicationId], references: [id], onDelete: Cascade)
+  agreementVersion       String   // زي "supplier-v1" أو "partner-v1" — عشان نعرف أي نسخة شروط وافق عليها لو تغيّرت لاحقاً
+  acceptedAt             DateTime @default(now())
+  ipAddress              String?
+}
+
+model SupplierApplication {
+  id                 String            @id @default(cuid())
+  userId             String
+  user               User              @relation(fields: [userId], references: [id])
+  shopName           String
+  contactName        String
+  phone              String
+  categoryId         String
+  city               String
+  notes              String?
+  status             ApplicationStatus @default(PENDING)
+  createdAt          DateTime          @default(now())
+  reviewedAt         DateTime?
+  reviewNote         String?
+  promotedSupplierId String?
+  agreement          AgreementAcceptance?
+}
+
+model PartnerApplication {
+  id                 String            @id @default(cuid())
+  userId             String
+  user               User              @relation(fields: [userId], references: [id])
+  businessName       String
+  contactName        String
+  phone              String
+  activityCategory   String            // قائمة مبدئية ثابتة بالمرحلة ١ (غوص، إرشاد جبلي، جولات...)
+  licenseNumberInput String?
+  licenseExpiryInput DateTime?
+  notes              String?
+  status             ApplicationStatus @default(PENDING)
+
+  // نتيجة فحص الذكاء الاصطناعي للرخصة المرفوعة — استرشادي فقط، القرار النهائي بشري دايماً
+  aiExtraction       Json?
+  aiFlags            String[]          @default([])
+  aiSummary          String?
+  aiConfidence        Float?
+  aiProcessedAt       DateTime?
+  aiError             String?
+
+  createdAt          DateTime          @default(now())
+  reviewedAt         DateTime?
+  reviewNote         String?
+  promotedSupplierId String?
+
+  documents          Document[]
+  agreement          AgreementAcceptance?
+}
+
+model Document {
+  id                    String   @id @default(cuid())
+  partnerApplicationId  String
+  partnerApplication    PartnerApplication @relation(fields: [partnerApplicationId], references: [id], onDelete: Cascade)
+  storageKey            String   // مفتاح الملف بـ Cloudflare R2 — ما نخزن رابط عام مباشر
+  originalFilename      String
+  mimeType              String
+  sizeBytes             Int
+  uploadedAt            DateTime @default(now())
+}

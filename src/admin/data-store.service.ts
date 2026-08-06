@@ -1,127 +1,180 @@
-import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
-import * as fs from 'fs/promises';
-import * as path from 'path';
-import * as os from 'os';
+import { Injectable } from '@nestjs/common';
+import { PrismaService } from '../prisma/prisma.service';
 import { Store, Product, Trip, Supplier } from './data-store.types';
-import { SEED_DATA } from './seed-data';
 
-function randomId(prefix: string): string {
-  return `${prefix}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-}
-
-// تخزين بسيط بصيغة JSON على مسار دائم (نفس Volume المستخدم لجلسة واتساب على Railway).
-// كافٍ لسيرفر واحد. لو المشروع كبر لاحقًا، هذا أول مكان يحتاج ينتقل لقاعدة بيانات حقيقية (Postgres مثلاً).
+// بديل الملف الأصلي (كان يخزّن كل شي بملف store.json محلي) — نفس الدوال والتوقيعات بالضبط
+// عشان AdminController وDataController ما يحتاجون أي تعديل، بس الداخل الحين Postgres عبر Prisma.
 @Injectable()
-export class DataStoreService implements OnModuleInit {
-  private readonly logger = new Logger(DataStoreService.name);
-  private readonly dataDir = process.env.WA_SESSION_DIR
-    ? path.dirname(process.env.WA_SESSION_DIR)
-    : path.join(os.homedir(), '.rahal-data');
-  private readonly filePath = path.join(this.dataDir, 'store.json');
-  private store: Store = SEED_DATA;
+export class DataStoreService {
+  constructor(private readonly prisma: PrismaService) {}
 
-  async onModuleInit() {
-    try {
-      const raw = await fs.readFile(this.filePath, 'utf-8');
-      this.store = JSON.parse(raw);
-      this.logger.log(`تحميل بيانات المتجر من ${this.filePath}`);
-    } catch {
-      this.store = structuredClone(SEED_DATA);
-      await this.persist();
-      this.logger.log(`ما فيه ملف بيانات سابق — تم إنشاء نسخة أولية بـ ${this.filePath}`);
-    }
-  }
+  async getAll(): Promise<Store> {
+    const [categories, products, suppliers, trips] = await Promise.all([
+      this.prisma.category.findMany(),
+      this.prisma.product.findMany(),
+      this.prisma.supplier.findMany(),
+      this.prisma.trip.findMany({ include: { items: true } }),
+    ]);
 
-  private async persist(): Promise<void> {
-    await fs.mkdir(this.dataDir, { recursive: true });
-    await fs.writeFile(this.filePath, JSON.stringify(this.store, null, 2), 'utf-8');
-  }
+    const categorySvg: Record<string, string> = {};
+    categories.forEach(c => { if (c.svg) categorySvg[c.id] = c.svg; });
 
-  getAll(): Store {
-    return this.store;
+    return {
+      categories: categories.map(c => ({ id: c.id, page: c.page, name: c.name, desc: c.desc, icon: c.icon })),
+      categorySvg,
+      products: products.map(p => ({
+        id: p.id, category: p.categoryId, name: p.name, desc: p.desc,
+        price: Number(p.price), unit: p.unit, emoji: p.emoji, tags: p.tags,
+        supplier: p.supplierId ?? undefined, qcDate: p.qcDate ?? undefined,
+      })),
+      suppliers: suppliers.map(s => ({
+        id: s.id, name: s.name, category: s.categoryId, initials: s.initials,
+        rating: s.rating, city: s.city, tags: s.tags, verified: s.verified,
+      })),
+      trips: trips.map(t => ({
+        id: t.id, name: t.name, days: t.days, emoji: t.emoji, desc: t.desc,
+        items: t.items.map(i => ({ id: i.productId, qty: i.qty })),
+        rating: t.rating ?? undefined, reviewCount: t.reviewCount ?? undefined, reviews: t.reviews,
+      })),
+    };
   }
 
   // ---- منتجات ----
-  addProduct(input: Omit<Product, 'id'>): Product {
-    const product: Product = { ...input, id: randomId('p') };
-    this.store.products.push(product);
-    this.persist();
-    return product;
+  async addProduct(input: Omit<Product, 'id'>): Promise<Product> {
+    const p = await this.prisma.product.create({
+      data: {
+        id: randomId('p'), categoryId: input.category, name: input.name, desc: input.desc,
+        price: input.price, unit: input.unit, emoji: input.emoji, tags: input.tags,
+        supplierId: input.supplier ?? null, qcDate: input.qcDate ?? null,
+      },
+    });
+    return toProduct(p);
   }
 
-  updateProduct(id: string, input: Partial<Omit<Product, 'id'>>): Product | null {
-    const item = this.store.products.find(p => p.id === id);
-    if (!item) return null;
-    Object.assign(item, input);
-    this.persist();
-    return item;
-  }
-
-  deleteProduct(id: string): boolean {
-    const before = this.store.products.length;
-    this.store.products = this.store.products.filter(p => p.id !== id);
-    if (this.store.products.length !== before) {
-      this.persist();
-      return true;
+  async updateProduct(id: string, input: Partial<Omit<Product, 'id'>>): Promise<Product | null> {
+    try {
+      const p = await this.prisma.product.update({
+        where: { id },
+        data: {
+          ...(input.category !== undefined && { categoryId: input.category }),
+          ...(input.name !== undefined && { name: input.name }),
+          ...(input.desc !== undefined && { desc: input.desc }),
+          ...(input.price !== undefined && { price: input.price }),
+          ...(input.unit !== undefined && { unit: input.unit }),
+          ...(input.emoji !== undefined && { emoji: input.emoji }),
+          ...(input.tags !== undefined && { tags: input.tags }),
+          ...(input.supplier !== undefined && { supplierId: input.supplier || null }),
+          ...(input.qcDate !== undefined && { qcDate: input.qcDate || null }),
+        },
+      });
+      return toProduct(p);
+    } catch {
+      return null;
     }
-    return false;
+  }
+
+  async deleteProduct(id: string): Promise<boolean> {
+    try {
+      await this.prisma.product.delete({ where: { id } });
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   // ---- موردون ----
-  addSupplier(input: Omit<Supplier, 'id'>): Supplier {
-    const supplier: Supplier = { ...input, id: randomId('s') };
-    this.store.suppliers.push(supplier);
-    this.persist();
-    return supplier;
+  // "verified" مو جزء من مدخلات الأدمن — موردون مُضافون يدوياً يُعتبرون معتمدين تلقائياً (يُحدَّد بالأسفل)
+  async addSupplier(input: Omit<Supplier, 'id' | 'verified'>): Promise<Supplier> {
+    const s = await this.prisma.supplier.create({
+      data: {
+        id: randomId('s'), name: input.name, categoryId: input.category, initials: input.initials,
+        rating: input.rating, city: input.city, tags: input.tags,
+        // موردون مُضافون يدوياً من لوحة الإدارة (مسار قديم قبل نظام الطلبات) — نعتبرهم معتمدين مباشرة
+        kind: 'GOODS', verified: true,
+      },
+    });
+    return toSupplier(s);
   }
 
-  updateSupplier(id: string, input: Partial<Omit<Supplier, 'id'>>): Supplier | null {
-    const item = this.store.suppliers.find(s => s.id === id);
-    if (!item) return null;
-    Object.assign(item, input);
-    this.persist();
-    return item;
-  }
-
-  deleteSupplier(id: string): boolean {
-    const before = this.store.suppliers.length;
-    this.store.suppliers = this.store.suppliers.filter(s => s.id !== id);
-    if (this.store.suppliers.length !== before) {
-      this.persist();
-      return true;
+  async updateSupplier(id: string, input: Partial<Omit<Supplier, 'id'>>): Promise<Supplier | null> {
+    try {
+      const s = await this.prisma.supplier.update({
+        where: { id },
+        data: {
+          ...(input.name !== undefined && { name: input.name }),
+          ...(input.category !== undefined && { categoryId: input.category }),
+          ...(input.initials !== undefined && { initials: input.initials }),
+          ...(input.rating !== undefined && { rating: input.rating }),
+          ...(input.city !== undefined && { city: input.city }),
+          ...(input.tags !== undefined && { tags: input.tags }),
+        },
+      });
+      return toSupplier(s);
+    } catch {
+      return null;
     }
-    return false;
+  }
+
+  async deleteSupplier(id: string): Promise<boolean> {
+    try {
+      await this.prisma.supplier.delete({ where: { id } });
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   // ---- رحلات ----
-  addTrip(input: Omit<Trip, 'id'>): Trip {
-    const trip: Trip = { ...input, id: randomId('t') };
-    this.store.trips.push(trip);
-    this.persist();
-    return trip;
+  async addTrip(input: Omit<Trip, 'id'>): Promise<Trip> {
+    const id = randomId('t');
+    const t = await this.prisma.trip.create({
+      data: {
+        id, name: input.name, days: input.days, emoji: input.emoji, desc: input.desc,
+        rating: input.rating ?? null, reviewCount: input.reviewCount ?? null, reviews: input.reviews ?? [],
+        items: { create: input.items.map(i => ({ productId: i.id, qty: i.qty })) },
+      },
+      include: { items: true },
+    });
+    return toTrip(t);
   }
 
-  updateTrip(id: string, input: Partial<Omit<Trip, 'id'>>): Trip | null {
-    const item = this.store.trips.find(t => t.id === id);
-    if (!item) return null;
-    Object.assign(item, input);
-    this.persist();
-    return item;
-  }
-
-  deleteTrip(id: string): boolean {
-    const before = this.store.trips.length;
-    this.store.trips = this.store.trips.filter(t => t.id !== id);
-    if (this.store.trips.length !== before) {
-      this.persist();
-      return true;
+  async updateTrip(id: string, input: Partial<Omit<Trip, 'id'>>): Promise<Trip | null> {
+    try {
+      if (input.items) {
+        await this.prisma.tripItem.deleteMany({ where: { tripId: id } });
+      }
+      const t = await this.prisma.trip.update({
+        where: { id },
+        data: {
+          ...(input.name !== undefined && { name: input.name }),
+          ...(input.days !== undefined && { days: input.days }),
+          ...(input.emoji !== undefined && { emoji: input.emoji }),
+          ...(input.desc !== undefined && { desc: input.desc }),
+          ...(input.rating !== undefined && { rating: input.rating }),
+          ...(input.reviewCount !== undefined && { reviewCount: input.reviewCount }),
+          ...(input.reviews !== undefined && { reviews: input.reviews }),
+          ...(input.items !== undefined && { items: { create: input.items.map(i => ({ productId: i.id, qty: i.qty })) } }),
+        },
+        include: { items: true },
+      });
+      return toTrip(t);
+    } catch {
+      return null;
     }
-    return false;
+  }
+
+  async deleteTrip(id: string): Promise<boolean> {
+    try {
+      await this.prisma.trip.delete({ where: { id } });
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   // يبني نفس شكل data.js الأصلي (متغيّرات JS عامة) عشان الموقع يقدر يحمّله بـ <script src>.
-  renderAsJs(): string {
-    const s = this.store;
+  async renderAsJs(): Promise<string> {
+    const s = await this.getAll();
     return [
       '// يُولَّد تلقائيًا من خادم رحال — لا تعدّله يدويًا، عدّل من لوحة الإدارة',
       `const CATEGORIES = ${JSON.stringify(s.categories)};`,
@@ -132,4 +185,28 @@ export class DataStoreService implements OnModuleInit {
       '',
     ].join('\n');
   }
+}
+
+function randomId(prefix: string): string {
+  return `${prefix}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+}
+
+function toProduct(p: { id: string; categoryId: string; name: string; desc: string; price: unknown; unit: string; emoji: string; tags: string[]; supplierId: string | null; qcDate: string | null }): Product {
+  return {
+    id: p.id, category: p.categoryId, name: p.name, desc: p.desc,
+    price: Number(p.price), unit: p.unit, emoji: p.emoji, tags: p.tags,
+    supplier: p.supplierId ?? undefined, qcDate: p.qcDate ?? undefined,
+  };
+}
+
+function toSupplier(s: { id: string; name: string; categoryId: string; initials: string; rating: number; city: string; tags: string[]; verified: boolean }): Supplier {
+  return { id: s.id, name: s.name, category: s.categoryId, initials: s.initials, rating: s.rating, city: s.city, tags: s.tags, verified: s.verified };
+}
+
+function toTrip(t: { id: string; name: string; days: number; emoji: string; desc: string; rating: number | null; reviewCount: number | null; reviews: string[]; items: { productId: string; qty: number }[] }): Trip {
+  return {
+    id: t.id, name: t.name, days: t.days, emoji: t.emoji, desc: t.desc,
+    items: t.items.map(i => ({ id: i.productId, qty: i.qty })),
+    rating: t.rating ?? undefined, reviewCount: t.reviewCount ?? undefined, reviews: t.reviews,
+  };
 }

@@ -52,16 +52,16 @@ export class AdminController {
 
   @UseGuards(AdminAuthGuard)
   @Put('products/:id')
-  updateProduct(@Param('id') id: string, @Body() dto: Partial<ProductDto>) {
-    const updated = this.dataStore.updateProduct(id, dto);
+  async updateProduct(@Param('id') id: string, @Body() dto: Partial<ProductDto>) {
+    const updated = await this.dataStore.updateProduct(id, dto);
     if (!updated) throw new NotFoundException('المنتج غير موجود');
     return updated;
   }
 
   @UseGuards(AdminAuthGuard)
   @Delete('products/:id')
-  deleteProduct(@Param('id') id: string) {
-    const ok = this.dataStore.deleteProduct(id);
+  async deleteProduct(@Param('id') id: string) {
+    const ok = await this.dataStore.deleteProduct(id);
     if (!ok) throw new NotFoundException('المنتج غير موجود');
     return { ok: true };
   }
@@ -75,16 +75,16 @@ export class AdminController {
 
   @UseGuards(AdminAuthGuard)
   @Put('suppliers/:id')
-  updateSupplier(@Param('id') id: string, @Body() dto: Partial<SupplierDto>) {
-    const updated = this.dataStore.updateSupplier(id, dto);
+  async updateSupplier(@Param('id') id: string, @Body() dto: Partial<SupplierDto>) {
+    const updated = await this.dataStore.updateSupplier(id, dto);
     if (!updated) throw new NotFoundException('المورد غير موجود');
     return updated;
   }
 
   @UseGuards(AdminAuthGuard)
   @Delete('suppliers/:id')
-  deleteSupplier(@Param('id') id: string) {
-    const ok = this.dataStore.deleteSupplier(id);
+  async deleteSupplier(@Param('id') id: string) {
+    const ok = await this.dataStore.deleteSupplier(id);
     if (!ok) throw new NotFoundException('المورد غير موجود');
     return { ok: true };
   }
@@ -98,16 +98,16 @@ export class AdminController {
 
   @UseGuards(AdminAuthGuard)
   @Put('trips/:id')
-  updateTrip(@Param('id') id: string, @Body() dto: Partial<TripDto>) {
-    const updated = this.dataStore.updateTrip(id, dto);
+  async updateTrip(@Param('id') id: string, @Body() dto: Partial<TripDto>) {
+    const updated = await this.dataStore.updateTrip(id, dto);
     if (!updated) throw new NotFoundException('الرحلة غير موجودة');
     return updated;
   }
 
   @UseGuards(AdminAuthGuard)
   @Delete('trips/:id')
-  deleteTrip(@Param('id') id: string) {
-    const ok = this.dataStore.deleteTrip(id);
+  async deleteTrip(@Param('id') id: string) {
+    const ok = await this.dataStore.deleteTrip(id);
     if (!ok) throw new NotFoundException('الرحلة غير موجودة');
     return { ok: true };
   }

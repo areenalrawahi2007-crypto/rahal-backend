@@ -27,6 +27,8 @@ export type Supplier = {
   rating: number;
   city: string;
   tags: string[];
+  // شارة "مفحوص من رحّال" بالموقع تعتمد على هذا الحقل — true فقط لو تم اعتماد طلب انضمام حقيقي
+  verified: boolean;
 };
 
 export type TripItem = { id: string; qty: number };
