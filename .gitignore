@@ -3,3 +3,4 @@ dist/
 auth_session/
 *.log
 .env
+*.tsbuildinfo
