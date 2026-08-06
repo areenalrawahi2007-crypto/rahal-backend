@@ -39,6 +39,12 @@ async function main() {
   console.log('عدد السجلات بالمصدر — فئات:', data.categories.length, '| منتجات:', data.products.length,
     '| موردين:', data.suppliers.length, '| حقائب:', data.trips.length);
 
+  // بيانات الملف القديم (JSON بدون قيود مرجعية) ممكن فيها إشارات يتيمة تراكمت بمرور الوقت
+  // (مثلاً منتج يشاور على مورد أو فئة اتحذفت قديماً) — نتجاهل الإشارة الخربانة بدل ما نوقف النقل كله.
+  const categoryIds = new Set(data.categories.map(c => c.id));
+  const supplierIds = new Set(data.suppliers.map(s => s.id));
+  const productIds = new Set(data.products.map(p => p.id));
+
   for (const c of data.categories) {
     await prisma.category.upsert({
       where: { id: c.id },
@@ -48,12 +54,18 @@ async function main() {
   }
   console.log('✓ الفئات');
 
+  let skippedSupplierCategories = 0;
   for (const s of data.suppliers) {
+    const categoryId = categoryIds.has(s.category) ? s.category : null;
+    if (!categoryId) {
+      skippedSupplierCategories++;
+      console.warn(`⚠ مورد "${s.name}" (${s.id}) يشاور على فئة غير موجودة "${s.category}" — تُركت بدون فئة`);
+    }
     await prisma.supplier.upsert({
       where: { id: s.id },
-      update: { name: s.name, categoryId: s.category, initials: s.initials, rating: s.rating, city: s.city, tags: s.tags },
+      update: { name: s.name, categoryId: categoryId ?? s.category, initials: s.initials, rating: s.rating, city: s.city, tags: s.tags },
       create: {
-        id: s.id, name: s.name, categoryId: s.category, initials: s.initials,
+        id: s.id, name: s.name, categoryId: categoryId ?? s.category, initials: s.initials,
         rating: s.rating, city: s.city, tags: s.tags,
         kind: 'GOODS',
         // الموردون الموجودون حالياً أُضيفوا يدوياً من لوحة الإدارة قبل ما يصير فيه نظام طلبات —
@@ -62,22 +74,28 @@ async function main() {
       },
     });
   }
-  console.log('✓ الموردون');
+  console.log('✓ الموردون' + (skippedSupplierCategories ? ` (${skippedSupplierCategories} بفئة غير معروفة)` : ''));
 
+  let orphanedSupplierRefs = 0;
   for (const p of data.products) {
+    const supplierId = p.supplier && supplierIds.has(p.supplier) ? p.supplier : null;
+    if (p.supplier && !supplierId) {
+      orphanedSupplierRefs++;
+      console.warn(`⚠ منتج "${p.name}" (${p.id}) يشاور على مورد غير موجود "${p.supplier}" — أُزيل الربط`);
+    }
     await prisma.product.upsert({
       where: { id: p.id },
       update: {
         categoryId: p.category, name: p.name, desc: p.desc, price: p.price, unit: p.unit,
-        emoji: p.emoji, tags: p.tags, supplierId: p.supplier ?? null, qcDate: p.qcDate ?? null,
+        emoji: p.emoji, tags: p.tags, supplierId, qcDate: p.qcDate ?? null,
       },
       create: {
         id: p.id, categoryId: p.category, name: p.name, desc: p.desc, price: p.price, unit: p.unit,
-        emoji: p.emoji, tags: p.tags, supplierId: p.supplier ?? null, qcDate: p.qcDate ?? null,
+        emoji: p.emoji, tags: p.tags, supplierId, qcDate: p.qcDate ?? null,
       },
     });
   }
-  console.log('✓ المنتجات');
+  console.log('✓ المنتجات' + (orphanedSupplierRefs ? ` (${orphanedSupplierRefs} بربط مورد خربان تم تجاهله)` : ''));
 
   for (const t of data.trips) {
     await prisma.trip.upsert({
